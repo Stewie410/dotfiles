@@ -4,30 +4,32 @@
 
 __batcat() {
 	local bat
-	bat="$(command -v "batcat")" ||
-		return 1
+	bat="$(command -v "batcat")" \
+		|| return 1
 
-	[[ -L "${HOME}/.local/bin/bat" ]] ||
+	if ! [[ -L "${HOME}/.local/bin/bat" ]]; then
+		mkdir --parents "${HOME}/.local/bin"
 		ln --symbolic --force "${bat}" "${HOME}/.local/bin/bat" &> /dev/null
+	fi
 
 	# manpage, maybe
 	local usr man
 	usr="${XDG_DATA_HOME}/man/man1/bat.1.gz"
 	man="man1/batcat.1.gz"
 
-	[[ -s "${usr}" ]] ||
-		return 0
+	[[ -s "${usr}" ]] \
+		|| return 0
 
 	local -a search
 	IFS=":" read -ra search <<< "$(manpath --quiet)"
 
-	[[ "${search[*]}" == *"${XDG_DATA_HOME}"* ]] ||
-		return 1
+	[[ "${search[*]}" == *"${XDG_DATA_HOME}"* ]] \
+		|| return 1
 
 	local p
 	for p in "${search[@]}"; do
-		[[ "${p}" == *"${XDG_DATA_HOME}"* ]] &&
-			continue
+		[[ "${p}" == *"${XDG_DATA_HOME}"* ]] \
+			&& continue
 
 		if [[ -s "${p}/${man}" ]]; then
 			mkdir --parents "${usr%/*}"
@@ -35,8 +37,8 @@ __batcat() {
 				| sed 's/batcat/bat/g;s/BATCAT/BAT/g' \
 				| gzip --stdout - > "${usr}"
 
-			command -v "mandb" &> /dev/null &&
-				mandb --quiet
+			command -v "mandb" &> /dev/null \
+				&& mandb --quiet
 
 			return 0
 		fi
