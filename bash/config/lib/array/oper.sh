@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2178
+# @name libarray.oper
+# @brief Common indexed-array operations
 
-# reverse order of array elements in-place (no extdebug)
-# @param ref(array)
+# @description Reverse order of array
+# @arg $1 string Array name
 array.reverse() {
 	local -n arr="${1}"
 	local i
@@ -15,42 +16,45 @@ array.reverse() {
 	arr=("${@}")
 }
 
-# remove & return last element of array
-# @param ref(array)
-# @return T
+# @description Remove & print last element of array
+# @arg $1 string Array name
+# @stdout Element
 array.pop() {
+	# shellcheck disable=SC2178
 	local -n arr="${1}"
 	printf '%s\n' "${arr[-1]}"
 	unset 'arr[-1]'
 }
 
-# remove and return first element of array
-# @param ref(array)
-# @return T
+# @description Remove & print first element of array
+# @arg $1 string Array name
+# @stdout Element
 array.shift() {
+	# shellcheck disable=SC2178
 	local -n arr="${1}"
 	printf '%s\n' "${arr[0]}"
 	arr=("${arr[@]:1}")
 }
 
-# insertion sort, constrained to index 'until' if provided
-# @param ref(array)
-# @param until? number
+# @description Insertion-Sort array elements, constracted to index if provided
+# @arg $1 string Array name
+# @arg $2 integer? Constrain sort to given index, defaults to array length
 array.isort() {
+	# shellcheck disable=SC2178
 	local -n arr="${1}"
-	(($# == 1)) &&
-		set -- "${1}" "${#arr[@]}"
+	(($# == 1)) \
+		&& set -- "${1}" "${#arr[@]}"
 
 	local i j k
 	for ((i = 1; i < ${2}; i++)); do
 		((j = 0))
 		for ((k = i - 1; k >= 0; k--)); do
-			((arr[k] > arr[i])) &&
-				((j++))
+			((arr[k] > arr[i])) \
+				&& ((j++))
 		done
 
 		local x y
-		for ((x = i , y = i - 1; j > 0; x-- , y-- , j--)); do
+		for ((x = i, y = i - 1; j > 0; x--, y--, j--)); do
 			((arr[x] = arr[x] ^ arr[y]))
 			((arr[y] = arr[x] ^ arr[y]))
 			((arr[x] = arr[x] ^ arr[y]))

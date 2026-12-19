@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2053
+# @name libarray.contains
+# @brief Check if array contains a matching element
+# @description
+#   Check if array element(s) contain a match:
+#       - String comparison
+#       - Bash-Regex
+#       - Glob
 
-# check if any element matches exact value
-# @param search
-# @param array...
-# @return boolean
+# @description Check if any element matches exact value
+# @arg $1 string Value to compare
+# @arg $@ any[] Array elements
+# @exitcode 0 Found match
+# @exitcode 1 No match
 array.contains() {
     local search
     for search in "${@:2}"; do
@@ -13,10 +20,11 @@ array.contains() {
     return 1
 }
 
-# check if any element matches regex
-# @param regex
-# @param array...
-# @return boolean
+# @description Check if any elemnt matches regex
+# @arg $1 string Bash-Regex
+# @arg $@ any[] Array elements
+# @exitcode 0 Found match
+# @exitcode 1 No match
 array.contains.regex() {
     local search
     for search in "${@:2}"; do
@@ -25,13 +33,15 @@ array.contains.regex() {
     return 1
 }
 
-# check if any element matches glob pattern
-# @param glob
-# @param array...
-# @return boolean
+# @description Check if any element matches glob pattern
+# @arg $1 string Glob
+# @arg $@ any[] Array elements
+# @exitcode 0 Found match
+# @exitcode 1 No match
 array.contains.glob() {
     local search
     for search in "${@:2}"; do
+        # shellcheck disable=SC2053
         [[ "${search}" == ${1} ]] && return 0
     done
     return 1
