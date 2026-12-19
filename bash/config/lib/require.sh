@@ -8,7 +8,7 @@
 #
 # @exit bool
 require.item() {
-    command -v "${@}" &>/dev/null
+	command -v "${@}" &> /dev/null
 }
 
 # Returns true if all names are present in path/environment
@@ -19,10 +19,10 @@ require.item() {
 #
 # @exit bool
 require.item.all() {
-    local -a list
-    mapfile -t list < <(command -v "${@}")
-    (( ${#list[@]} == $# )) || return 1
-    return 0
+	local -a list
+	mapfile -t list < <(command -v "${@}")
+	((${#list[@]} == $#)) || return 1
+	return 0
 }
 
 # Returns true if any names are executables present in path
@@ -33,11 +33,11 @@ require.item.all() {
 #
 # @exit bool
 require.exec() {
-    local item count
-    while read -r item; do
-        [[ "${item}" == *" is /"* && -x "${item##* is }" ]] && return 0
-    done < <(command -v "${@}")
-    return 1
+	local item count
+	while read -r item; do
+		[[ "${item}" == *" is /"* && -x "${item##* is }" ]] && return 0
+	done < <(command -v "${@}")
+	return 1
 }
 
 # Returns true if all names are executables present in path
@@ -48,18 +48,18 @@ require.exec() {
 #
 # @exit bool
 require.exec.all() {
-    local item count
-    count="$#"
-    while (( $# > 0 )); do
-        while read -r item; do
-            [[ "${item}" == *" is /"* && -x "${item##* is }" ]] || return 1
-            (( count-- ))
-            break
-        done < <(command -V "${1}")
-        shift
-    done
-    (( count == 0 )) || return 1
-    return 0
+	local item count
+	count="$#"
+	while (($# > 0)); do
+		while read -r item; do
+			[[ "${item}" == *" is /"* && -x "${item##* is }" ]] || return 1
+			((count--))
+			break
+		done < <(command -V "${1}")
+		shift
+	done
+	((count == 0)) || return 1
+	return 0
 }
 
 # Returns true if any names are aliases present in environment
@@ -68,11 +68,11 @@ require.exec.all() {
 #
 # @exit bool
 require.alias() {
-    local item
-    while read -r item; do
-        [[ "${item}" == *"is aliased to"* ]] && return 0
-    done < <(command -V "${@}")
-    return 1
+	local item
+	while read -r item; do
+		[[ "${item}" == *"is aliased to"* ]] && return 0
+	done < <(command -V "${@}")
+	return 1
 }
 
 # Returns true if all names are aliases present in environment
@@ -81,18 +81,18 @@ require.alias() {
 #
 # @exit bool
 require.alias.all() {
-    local item count
-    count="$#"
-    while (( $# > 0 )); do
-        while read -r item; do
-            [[ "${item}" == *"is aliased to"* ]] || return 1
-            (( count-- ))
-            break
-        done < <(command -V "${1}")
-        shift
-    done
-    (( count == 0 )) || return 1
-    return 0
+	local item count
+	count="$#"
+	while (($# > 0)); do
+		while read -r item; do
+			[[ "${item}" == *"is aliased to"* ]] || return 1
+			((count--))
+			break
+		done < <(command -V "${1}")
+		shift
+	done
+	((count == 0)) || return 1
+	return 0
 }
 
 # Returns true if any names are functions present in environment
@@ -101,15 +101,15 @@ require.alias.all() {
 #
 # @exit bool
 require.func() {
-    local item
-    while (( $# > 0 )); do
-        while read -r item; do
-            [[ "${item}" == "${1} is a function" ]] && return 0
-            break
-        done < <(command -V "${1}")
-        shift
-    done
-    return 1
+	local item
+	while (($# > 0)); do
+		while read -r item; do
+			[[ "${item}" == "${1} is a function" ]] && return 0
+			break
+		done < <(command -V "${1}")
+		shift
+	done
+	return 1
 }
 
 # Returns true if all names are functions present in environment
@@ -118,18 +118,18 @@ require.func() {
 #
 # @exit bool
 require.func.all() {
-    local item count
-    count="$#"
-    while (( $# > 0 )); do
-        while read -r item; do
-            [[ "${item}" == "${1} is a function" ]] || return 1
-            (( count-- ))
-            break
-        done < <(command -V "${1}")
-        shift
-    done
-    (( count == 0 )) || return 1
-    return 0
+	local item count
+	count="$#"
+	while (($# > 0)); do
+		while read -r item; do
+			[[ "${item}" == "${1} is a function" ]] || return 1
+			((count--))
+			break
+		done < <(command -V "${1}")
+		shift
+	done
+	((count == 0)) || return 1
+	return 0
 }
 
 # Returns true if any names are shell builtins
@@ -138,15 +138,15 @@ require.func.all() {
 #
 # @exit bool
 require.builtin() {
-    local item
-    while (( $# > 0 )); do
-        while read -r item; do
-            [[ "${item}" == *"shell builtin" ]] && return 0
-            break
-        done < <(command -V "${1}")
-        shift
-    done
-    return 1
+	local item
+	while (($# > 0)); do
+		while read -r item; do
+			[[ "${item}" == *"shell builtin" ]] && return 0
+			break
+		done < <(command -V "${1}")
+		shift
+	done
+	return 1
 }
 
 # Returns true if all names are shell builtins
@@ -155,16 +155,16 @@ require.builtin() {
 #
 # @exit bool
 require.builtin.all() {
-    local item count
-    count="$#"
-    while (( $# > 0 )); do
-        while read -r item; do
-            [[ "${item}" == *"shell builtin" ]] || return 1
-            (( count-- ))
-            break
-        done < <(command -V "${1}")
-        shift
-    done
-    (( count == 0 )) || return 1
-    return 0
+	local item count
+	count="$#"
+	while (($# > 0)); do
+		while read -r item; do
+			[[ "${item}" == *"shell builtin" ]] || return 1
+			((count--))
+			break
+		done < <(command -V "${1}")
+		shift
+	done
+	((count == 0)) || return 1
+	return 0
 }
