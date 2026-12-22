@@ -1,19 +1,55 @@
 #!/usr/bin/env bash
-# @name liblog.bash
-# @brief Standardized hand-rolled logging framework in Bash
+# @name lib.log.bash
+# @brief Hand-rolled logging framework in Bash for traditional & systemd scripts
+# @brief Logging framework for bash-compatible shells
 # @description
-#   Hand-rolled logging standard for Bash, with ANSI support
+#   Standardized DIY logging framework for bash-compatible shells
+#
+#   The following variables are required to be set prior to sourcing:
+#
+#   - `$SCRIPT_NAME`: Basename of calling script (e.g. `foo.sh`)
+#
+#   Configuration handled through environment variables:
+#
+#   - `$LOG_FILE`: Absolute path to logfile
+#   - `$LOG_ERRLOG`: Absolute path to temporary errors file
+#   - `$LOG_NO_LOCK`: If "1", do not use lockfile when writing to `$LOG_FILE`
+#   - `$LOG_DEBUG`: If "1", include debug-level logs in output
+#   - `$LOG_ANSI`:
+#     - `always`: Always use ANSI formatting for stdout/stderr
+#     - `never`: Never use ANSI formatting for stdout/stderr
+#     - `auto`: Detect if terminal supports ANSI formatting (default)
+#   - `$NO_COLOR`: If not "0" or undefined, disable ANSI formatting when writing to stdout/stderr
+#   - `$LOG_DAEMON`: Use `journald` log format
+#     - Ignores `$LOG_FILE`, `$LOG_NO_LOCK`, & ANSI-related options
+#
+#   Additionally, the following internal environment variables are set as shared-state:
+#
+#   - `${__LOG_FD_PID[@]}`: Array of `exec ...` PIDs for stream redirection, see `exec_*()` functions
+#   - `$__LOG_ERRFILE`: Path to temporary file containing all unformatted error+ messages
+#     - Consumed by `notify()`, if present
+#   - `$__LOG_LOCKFILE`: Absolute path to lockfile, if enabled
 
 # @section Setup
-# @description Init/Setup logging facilities
+# @description Initialize logging facilities
 
-# @description Detect color support, respects $NO_COLOR
+# @description
+#   Determine if ANSI formatting is supported & should be used.
+#   Responses `$NO_COLOR` if defined.
+#
 # @noargs
-# @exitcode 0 Supported
-# @exitcode 1 Unsupported
-__logger.use_color() {
-    [[ -n "${NO_COLOR}" ]] && return 1
-    [[ -t 1 ]] || return 1
+# @exitcode 0 ANSI formatting is supported
+# @exitcode 1 ANSI formatting not supported or disabled
+# @internal
+__log.ansi() {
+    ((LOG_DAEMON == 1)) \
+        && return 1
+
+    [[ -n "${NO_COLOR}" && "${NO_COLOR}" == "1" ]] \
+        && return 1
+
+    [[ -t 1 ]] \
+        || return 1
 
     case "${TERM:-dumb}" in
     "dumb" | "")
@@ -21,389 +57,352 @@ __logger.use_color() {
         ;;
     esac
 
-    if command -v 'tput' &> /dev/null; then
-        local colors
-        colors="$(tput colors 2> /dev/null)"
-        ((${colors:-0} <= 0)) && return 1
-    fi
+    command -v 'tput' &> /dev/null \
+        || return 1
 
-    return 1
-}
+    local colors
+    colors="$(tput colors 2> /dev/null)"
+    ((${colors:-0} <= 0)) \
+        && return 1
 
-# @description Close logger file descriptors
-# @noargs
-# @exitcode 0
-log.cleanup() {
-    exec 93>&-
-    exec 96>&-
-    if ((LOGGER_EXTENDED_FD == 1)); then
-        exec 90>&-
-        exec 91>&-
-        exec 92>&-
-        exec 94>&-
-        exec 95>&-
-        exec 97>&-
-    fi
-    wait
     return 0
 }
 
-# @description
-#   Setup stdout & logfile facilities, configured with variables:
-#
-#   - `$LOGGER_USE_COLOR`: ANSI colors on stdout
-#     - `always|yes`: Force enable, even if unsupported by terminal
-#     - `never|no`: Disable
-#     - `auto`: Detect support in terminal (default), respects `$NO_COLOR` if set
-#   - `$LOGGER_LOGFILE`: Absolute path to logfile
-#     - If unset write to `$prefix/$me/$me.log`:
-#       - Script run as `root`: `$prefix = /var/log`
-#       - Script run as user: `$prefix = $HOME/.local/logs`
-#
+# @description Setup log/lock files & redirection
 # @noargs
 # @exitcode 0 Successfully setup
-# @exitcode 1 Failed to setup logfile
+# @exitcode 1 Failed to create lockfile directory when log=/dev/null
+# @exitcode 2 Failed to create log/lock directory
+# @exticode 3 Failed to create logfile
 log.init() {
-    case "${LOGGER_USE_COLOR,,}" in
-    "always" | "yes")
-        LOGGER_USE_COLOR="always"
-        ;;
-    "never" | "no")
-        LOGGER_USE_COLOR="never"
-        ;;
-    *)
-        LOGGER_USE_COLOR="never"
-        __logger.use_color && LOGGER_USE_COLOR="always"
-        ;;
-    esac
+    if ((LOG_DAEMON == 1)); then
+        unset LOG_FILE LOG_ANSI __LOG_LOCKFILE
+    else
+        if [[ "${LOG_ANSI}" == "auto" ]]; then
+            LOG_ANSI="never"
+            __log.ansi \
+                && LOG_ANSI="always"
+        fi
 
-    if [[ -z "${LOGGER_LOGFILE}" ]]; then
-        case "$(id --user)" in
-        0) LOGGER_LOGFILE="/var/log" ;;
-        *) LOGGER_LOGFILE="${HOME}/.local/logs" ;;
+        if [[ -z "${LOG_FILE}" ]]; then
+            case "$(id -u)" in
+            0) LOG_FILE="/var/log" ;;
+            *) LOG_FILE="${HOME}/.local/logs" ;;
+            esac
+            LOG_FILE+="/${SCRIPT_NAME%.*}/${SCRIPT_NAME%.*}.log"
+        fi
+
+        [[ -z "${LOG_ERRLOG}" ]] \
+            || LOG_ERRLOG="${LOG_FILE%.*}.err"
+
+        case "${LOG_FILE}" in
+        "/dev/null"*)
+            __LOG_LOCKFILE="${HOME}/.local/${SCRIPT_NAME%.*}.lock"
+            mkdir -p "${__LOG_LOCKFILE%/*}" 2> /dev/null \
+                || return 1
+            ;;
+        *)
+            __LOG_LOCKFILE="${LOG_FILE}.lock"
+
+            mkdir -p "${LOG_FILE%/*}" 2> /dev/null \
+                || return 2
+
+            touch -a "${LOG_FILE}" 2> /dev/null \
+                || return 3
+            ;;
         esac
-
-        local name
-        name="${BASH_SOURCE[0]##*/}"
-        LOGGER_LOGFILE+="/${name%.*}/${name%.*}.log"
     fi
 
-    [[ -z "${LOGGER_LOCKFILE}" ]] \
-        && LOGGER_LOCKFILE="${XDG_STATE_HOME:-${HOME}/.local/state}/${name%.*}/log.lock"
+    exec 98> >(log info)
+    __LOG_FD_PID+=("$!")
 
-    (
-        set -e
-        mkdir --parents "${LOGGER_LOGFILE%/*}" "${LOGGER_LOCKFILE%/*}"
-        touch -a "${LOGGER_LOGFILE}"
-    ) || return 1
+    exec 99> >(log warn)
+    __LOG_FD_PID+=("$!")
 
     return 0
 }
 
-# @section Logger
-# @description Logger functions
+# @section Log writers
+# @description Log writers
 
-# @description
-#   Write formatted messages to stdout & logfile ($log).
-#   **WARN**: Message(s) from args will **IGNORE** stdin!
-#
-#   Expects the following variables to be defined prior to call:
-#
-#   - `$LOGGER_DEBUG`: If `1`, write debug-level logs to stdout & file (default: `0`)
-#   - `$LOGGER_ERR`: If declared, append errors to file (default: `/dev/null`)
-#
-# @arg $1 string|integer Log level
-# @arg $@ string[]? Line(s) to format & write (drops stdin!)
-# @stdin Line(s) to format & write
-# @stdout Formatted log line(s)
-# @exitcode 0
-log() {
-    if (($# > 1)); then
-        log "${1}" < <(printf '%s\n' "${@:2}")
-        return 0
+# @description Traditional logging to stdout & logfile, intended to be called by log()
+# @noargs
+# @set lines Append unformatted line(s) to array, for error recording
+# @see log()
+# @interal
+__log.logger() {
+    __log.file() {
+        printf '%s|%-9s|%s\n' "${@}" >> "${LOG_FILE:-/dev/null}"
+    }
+
+    if [[ -n "${__LOG_LOCKFILE}" && -d "${__LOG_LOCKFILE%/*}" ]]; then
+        # shellcheck disable=SC2329
+        __log.file() {
+            flock 200
+            printf '%s|%-9s|%s\n' "${@}" >> "${LOG_FILE:-/dev/null}"
+        } 200>> "${__LOG_LOCKFILE}"
     fi
 
-    local rgb lvl
-    case "${1,,}" in
-    "0" | "m" | "emerg" | "emergency")
-        rgb='\e[1;31m'
-        lvl="EMERGENCY"
-        ;;
-    "1" | "a" | "alert")
-        rgb='\e[1;36m'
-        lvl="ALERT"
-        ;;
-    "2" | "c" | "crit" | "critical")
-        rgb='\e[1;33m'
-        lvl="CRITICAL"
-        ;;
-    "3" | "e" | "err" | "error")
-        rgb='\e[0;31m'
-        lvl="ERROR"
-        ;;
-    "4" | "w" | "warn" | "warning")
-        rgb='\e[0;33m'
-        lvl="WARNING"
-        ;;
-    "5" | "n" | "notice")
-        rgb='\e[0;32m'
-        lvl="NOTICE"
-        ;;
-    "6" | "i" | "info")
-        rgb='\e[1;37m'
-        lvl="INFO"
-        ;;
-    "7" | "d" | "dbg" | "debug")
-        ((LOGGER_DEBUG == 1)) || return 0
-        rgb='\e[1;35m'
-        lvl="DEBUG"
-        ;;
-    esac
-
-    [[ "${LOGGER_USE_COLOR}" == "always" ]] || unset rgb
-
-    local -a lines
     local line stamp
-    while read -r line; do
+    while IFS="" read -r line || [[ -n "${line}" ]]; do
         lines+=("${line}")
         printf -v stamp '%(%FT%T%z)T' -1
-        printf '%s|%b%-9s\e[0m|%s\n' "${stamp}" "${rgb}" "${lvl}" "${line}"
-        {
-            flock 200
-            printf '%s|%-9s|%s\n' "${stamp}" "${lvl}" "${line}" \
-                >> "${LOGGER_LOGFILE:-/dev/null}"
-        } 200>> "${LOGGER_LOCKFILE}"
+
+        # shellcheck disable=SC2154
+        printf '%s|%b%-9s%b|%s\n' \
+            "${stamp}" "${fmt}" "${name}" "${clear}" "${line}"
+
+        # shellcheck disable=SC2154
+        __log.file "${stamp}" "${name}" "${line}"
     done
 
-    declare -p 'LOGGER_ERR' &> /dev/null || return 0
+    return 0
+}
 
-    case "${lvl}" in
+# If journald support requested, use journald-style logging
+if ((LOG_DAEMON == 1)); then
+    # @description Journald logging to stdout, intended to be called by log()
+    # @noargs
+    # @set lines Append unformatted line(s) to array, for error recording
+    # @see log()
+    # @interal
+    __log.logger() {
+        local line
+        while IFS="" read -r line || [[ -n "${line}" ]]; do
+            lines+=("${line}")
+            printf '<%d>%s\n' "${lvl}" "${line}"
+        done
+    }
+fi
+
+# @description
+#   Format & write log lines to stdout/stderr and optional logfile.
+#
+#   Acceptable levels:
+#
+#   - `0|emerg|emergency`
+#   - `1|alert`
+#   - `2|crit|critical`
+#   - `3|err|error`
+#   - `4|warn|warning`
+#   - `5|notice`
+#   - `6|info` (default)
+#   - `7|debug`
+# @arg $1 string? Log level (default: info)
+# @arg $@ any[]? Messages to be written
+# @stdin Messages to be written
+# @stdout Non-error log messages
+# @stderr Error log messages
+# @exitcode 0
+log() {
+    (($# > 1)) \
+        && log "${1}" < <(printf '%s\n' "${@:2}")
+
+    local fmt name lvl clear
+    clear='\e[0m'
+    case "${1,,}" in
+    0 | "emerg" | "emergency")
+        fmt='\e[1;31m'
+        name="EMERGENCY"
+        lvl="0"
+        ;;
+    1 | "alert")
+        fmt='\e[1;36m'
+        name="ALERT"
+        lvl="1"
+        ;;
+    2 | "crit" | "critical")
+        fmt='\e[1;33m'
+        name="CRITICAL"
+        lvl="2"
+        ;;
+    3 | "err" | "error")
+        fmt='\e[0;31m'
+        name="ERROR"
+        lvl="3"
+        ;;
+    4 | "warn" | "warning")
+        fmt='\[0;33m'
+        name="WARNING"
+        lvl="4"
+        ;;
+    5 | "notice")
+        fmt='\e[0;32m'
+        name="NOTICE"
+        lvl="5"
+        ;;
+    7 | "debug")
+        [[ "${LOG_DEBUG}" == "1" ]] \
+            || return 0
+        fmt='\e[1;35m'
+        name="DEBUG"
+        lvl="7"
+        ;;
+    *)
+        fmt='\e[1;37m'
+        name="INFO"
+        lvl="6"
+        ;;
+    esac
+
+    local -a lines
+    case "${name}" in
+    "EMERGENCY" | "ALERT" | "CRITICAL" | "ERROR" | "DEBUG")
+        __log.logger >&2
+        ;;
+    "WARNING" | "NOTICE" | "INFO")
+        __log.logger
+        ;;
+    esac
+
+    case "${name}" in
     "EMERGENCY" | "ALERT" | "CRITICAL" | "ERROR")
-        LOGGER_ERR+=("${lines[@]}")
+        printf '%s\n' "${lines[@]}" >> "${LOG_ERRLOG:-/dev/null}"
         ;;
     esac
 
     return 0
 }
 
-# @description Write args or stdin as EMERGENCY
-# @arg $@ string[]? Line(s)
-# @stdin Line(s)
+# @description Log args as emergency-level, then early-exit
+# @arg $@ string[]? Cause for early exit, defaults to "Unknown Cause"
 # @stderr Log message(s)
+# @exitcode 1
 # @see log()
-emergency() {
-    log "emerg" "${@}" >&2
-}
-
-# @description Write args or stdin as ALERT
-# @arg $@ string[]? Line(s)
-# @stdin Line(s)
-# @stderr Log message(s)
-# @see log()
-# shellcheck disable=SC2120
-alert() {
-    log "alert" "${@}" >&2
-}
-
-# @description Write args or stdin as CRITICAL
-# @arg $@ string[]? Line(s)
-# @stdin Line(s)
-# @stderr Log message(s)
-# @see log()
-# shellcheck disable=SC2120
-critical() {
-    log "crit" "${@}" >&2
-}
-
-# @description Write args or stdin as ERROR
-# @arg $@ string[]? Line(s)
-# @stdin Line(s)
-# @stderr Log message(s)
-# @see log()
-# shellcheck disable=SC2120
-error() {
-    log "err" "${@}" >&2
-}
-
-# @description Write args or stdin as WARNING
-# @arg $@ string[]? Line(s)
-# @stdin Line(s)
-# @stderr Log message(s)
-# @see log()
-# shellcheck disable=SC2120
-warning() {
-    log "warn" "${@}" >&2
-}
-
-# @description Write args or stdin as NOTICE
-# @arg $@ string[]? Line(s)
-# @stdin Line(s)
-# @stdout Log message(s)
-# @see log()
-# shellcheck disable=SC2120
-notice() {
-    log "notice" "${@}"
-}
-
-# @description Write args or stdin as INFO
-# @arg $@ string[]? Line(s)
-# @stdin Line(s)
-# @stdout Log message(s)
-# @see log()
-# shellcheck disable=SC2120
-info() {
-    log "info" "${@}"
-}
-
-# @description Write args or stdin as DEBUG
-# @arg $@ string[] Line(s)
-# @stdin Line(s)
-# @stdout Log message(s)
-# @see log()
-# shellcheck disable=SC2120
-debug() {
-    log "debug" "${@}"
-}
-
-# @description Write args as EMERGENCY & exit script
-# @arg $@ string[]? Cause of early exit
-# @stderr Formatted exit reason(s)
-# @exitcode 99
-# @see log()
-# @see emergency()
-die() {
+log.die() {
     set -- "${1:-Unknown Cause}" "${@:2}"
-    emergency "${1:-Unknown Cause}" "${@:2}"
-    exit 99
+    log emerg "${@}"
+    exit 1
 }
 
-# @section Execut & log stdout/stderr
-# @description Execute & log stdout/stderr of commands or functions
+# @section Exec Logging
+# @description Execute & log stdout/stderr streams
 
-# Write to-be-executed command as quoted string
-#
-# @param command    command to be executed
-# @param args[]?    command arguments
-#
-# @return true
-# @description Write to-be-executed command or function as a quoted string
-# @arg $1 string Command or function
-# @arg $@ any[]? Arguments
+# @description Log a command & its arguments as debug-level
+# @arg $1 string Command or Function
+# @arg $@ any[]? Argument(s)
+# @stderr Debug message, if enabled
 # @exitcode 0
-# @see debug()
-# @see log()
 # @internal
-__logger.exec_debug() {
+__log.debug() {
     local dbg
     printf -v dbg ' %q' "${@}"
-    debug "EXEC: ${dbg:1}"
+    log debug "EXEC: ${dbg:1}"
     return 0
 }
 
-# @description Run a command or function, & log both stdout & stderr with log()
-# @arg $1 string Command or function
-# @arg $@ any[]? Arguments
-# @stdin Command or function input
-# @stdout Stdout as log message(s)
-# @stderr Stderr as log message(s)
-# @exitcode integer Command's exit code
-exec_log() {
-    __logger.exec_debug "${@}"
-    "${@}" 1>&96 2>&93
+# @description Run a command & stream stdout/stderr to log()
+# @arg $@ any[]? Command/Function & arguments
+# @stdin Depends on command
+# @stdout Stream as info logs
+# @stderr Stream as warning logs
+# @exitcode integer Command exit-code
+log.exec() {
+    __log.debug "${@}"
+    "${@}" 1>&98 2>&99
 }
 
-# @description Run a command or function, log only stdout with log()
-# @arg $1 string Command or function
-# @arg $@ any[]? Arguments
-# @stdin Command or function input
-# @stdout Stdout as log message(s)
+# @description Run a command & stream stdout to log()
+# @arg $@ any[]? Command/Function & arguments
+# @stdin Depends on command
+# @stdout Stream as info logs
 # @stderr Unchanged stderr stream
-# @exitcode integer Command's exit code
-exec_stdout() {
-    __logger.exec_debug "${@}"
-    "${@}" 1>&96
+# @exitcode integer Command exit-code
+log.exec_stdout() {
+    __log.debug "${@}"
+    "${@}" 1>&98
 }
 
-# @description Run a command or function, log only stderr with log()
-# @arg $1 string Command or function
-# @arg $@ any[]? Arguments
-# @stdin Command or function input
+# @description Run a command & stream stderr to log()
+# @arg $@ any[]? Command/Function & arguments
+# @stdin Depends on command
 # @stdout Unchanged stdout stream
-# @stderr Stderr as log message(s)
-# @exitcode integer Command's exit code
-exec_stderr() {
-    __logger.exec_debug "${@}"
-    "${@}" 2>&93
+# @stderr Stream as warning logs
+# @exitcode integer Command exit-code
+log.exec_stderr() {
+    __log.debug "${@}"
+    "${@}" 2>&99
 }
 
 # @description
-#   Run a nested script with internal copy of `log()`, handling both formatted & unformatted output
-#   Retails log level(s) of nested script & exitcode
-# @arg $1 string Script to execute, must be an absolute path or in $PATH
-# @arg $@ any[] Script arguments
-# @stdin Script input
-# @stdout Log message(s)
-# @stderr Log message(s)
-# @exitcode integer Script's exit code
-exec_nested() {
-    __logger.exec_debug "${@}"
+#   Run a script with its own log() utilities:
+#
+#   - Handles both formatted & unformatted stdout/stderr streams
+#   - Retails nested script's log levels for formatted text
+#   - Marks unformatted text as debug-level
+log.exec_nested() {
+    __log.debug "${@}"
 
-    local line
-    "${@}" 2>&1 | while read -r line; do
-        local lvl is_formatted
-        ((lvl = -1, is_formatted = 0))
+    local result
+    result="$(mktemp)"
+
+    local line result
+    {
+        NO_COLOR="1" "${@}" 2>&1
+        printf '%d\n' "$?" > "${result}"
+    } | while IFS="" read -r line || [[ -n "${line}" ]]; do
+        local lvl is_fmt msg
+        lvl=""
+        is_fmt="0"
 
         case "${line}" in
+        "<"[0-7]">"*)
+            is_fmt="1"
+            lvl="${line%%>*}"
+            lvl="${lvl:1}"
+            msg="${line#*>}"
+            ;;
         *'|'*"|"*)
             lvl="${line#*|}"
             lvl="${lvl%%|*}"
             lvl="${lvl%%[[:space:]]*}"
 
             case "${lvl}" in
-            "emergency" | \
-                "alert" | \
-                "critical" | \
-                "error" | \
-                "warning" | \
-                "notice" | \
-                "info" | \
-                "debug")
-                is_formatted="1"
+            "EMERGENCY" | "ALERT" | "CRITICAL" | "ERROR" | "WARNING" | "NOTICE" | "INFO" | "DEBUG")
+                is_fmt="1"
+                msg="${line#*|}"
+                msg="${msg#*|}"
                 ;;
             esac
             ;;
         esac
 
-        if ((is_formatted == 1)); then
-            local msg
-            msg="${line#*|}"
-            msg="${msg#*|}"
-
-            case "${lvl,,}" in
-            "info" | "notice" | "debug")
-                log "${lvl}" "${1}: ${msg}"
-                ;;
-            *)
-                log "${lvl}" "${1}: ${msg}" >&2
-                ;;
-            esac
+        if ((is_fmt == 1)); then
+            log "${lvl}" "${1##*/}: ${msg}"
         else
-            debug "${1}: ${line}"
+            log debug "${1##*/}: ${line}"
         fi
     done
 
-    return "${PIPESTATUS[0]}"
+    local rv
+    rv="$(< "${result}")"
+    rm --force "${result}"
+
+    return "${rv:-0}"
 }
 
-# Setup logger file descriptors, if enabled
-exec 93> >(error)
-exec 96> >(info)
+# @section Cleanup
+# @description Cleanup logging facilities
 
-if ((LOGGER_EXTENDED_FD == 1)); then
-    exec 90> >(emergency)
-    exec 91> >(alert)
-    exec 92> >(critical)
-    exec 94> >(warning)
-    exec 95> >(notice)
-    exec 97> >(debug)
-fi
+# @description Cleanup file descriptions & notify errors if available
+# @noargs
+# @stderr Log message if errorlist not handled by `notify()`
+# @exitcode 0 Successfully cleaned up
+log.cleanup() {
+    exec 98>&-
+    exec 99>&-
+    ((${#__LOG_FD_PID[@]} > 0)) \
+        && wait "${__LOG_FD_PID[@]}"
+
+    if [[ -s "${LOG_ERRLOG}" ]]; then
+        if declare -F 'notify' &> /dev/null; then
+            notify
+        else
+            log warn "Cleanup: No 'notify()' to report errorlist."
+            set -- "1"
+        fi
+        rm --force "${LOG_ERRLOG}"
+    fi
+
+    return 0
+}
