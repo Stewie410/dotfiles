@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# @name lib.log.bash
-# @brief Hand-rolled logging framework in Bash for traditional & systemd scripts
+# @name log.bash
 # @brief Logging framework for bash-compatible shells
 # @description
 #   Standardized DIY logging framework for bash-compatible shells
@@ -12,7 +11,6 @@
 #   Configuration handled through environment variables:
 #
 #   - `$LOG_FILE`: Absolute path to logfile
-#   - `$LOG_ERRLOG`: Absolute path to temporary errors file
 #   - `$LOG_NO_LOCK`: If "1", do not use lockfile when writing to `$LOG_FILE`
 #   - `$LOG_DEBUG`: If "1", include debug-level logs in output
 #   - `$LOG_ANSI`:
@@ -25,9 +23,8 @@
 #
 #   Additionally, the following internal environment variables are set as shared-state:
 #
-#   - `${__LOG_FD_PID[@]}`: Array of `exec ...` PIDs for stream redirection, see `exec_*()` functions
-#   - `$__LOG_ERRFILE`: Path to temporary file containing all unformatted error+ messages
-#     - Consumed by `notify()`, if present
+#   - `$__LOG_FD_PID`: Array of `exec ...` PIDs for stream redirection, see `exec_*()` functions
+#   - `$__LOG_ERRLOG`: Absolute path to temporary errors file
 #   - `$__LOG_LOCKFILE`: Absolute path to lockfile, if enabled
 
 # @section Setup
@@ -42,27 +39,25 @@
 # @exitcode 1 ANSI formatting not supported or disabled
 # @internal
 __log.ansi() {
-    ((LOG_DAEMON == 1)) \
+    # daemon/journald
+    [[ "${LOG_DAEMON:-0}" == "1" ]] \
         && return 1
 
-    [[ -n "${NO_COLOR}" && "${NO_COLOR}" == "1" ]] \
+    [[ "${NO_COLOR:-0}" == "1" ]] \
         && return 1
 
+    # stdin is a terminal
     [[ -t 1 ]] \
         || return 1
 
-    case "${TERM:-dumb}" in
-    "dumb" | "")
-        return 1
-        ;;
-    esac
+    [[ "${TERM:-dumb}" == "dumb" ]] \
+        && return 1
 
     command -v 'tput' &> /dev/null \
         || return 1
 
-    local colors
-    colors="$(tput colors 2> /dev/null)"
-    ((${colors:-0} <= 0)) \
+    set -- "$(tput colors 2> /dev/null)"
+    ((${1} <= 0)) \
         && return 1
 
     return 0
@@ -70,10 +65,14 @@ __log.ansi() {
 
 # @description Setup log/lock files & redirection
 # @noargs
+# @set LOG_ANSI If unset or 'auto', calls __log.ansi() to determine ANSI support
+# @set LOG_FILE If unset, set user-accessible logfile path
+# @set __LOG_ERRLOG Temporary file containing errors
+# @set __LOG_LOCKFILE Logfile lock
+# @set __LOG_FD_PID Array of stdout (fd98) & stderr (fd99) redirect PIDs
 # @exitcode 0 Successfully setup
-# @exitcode 1 Failed to create lockfile directory when log=/dev/null
-# @exitcode 2 Failed to create log/lock directory
-# @exticode 3 Failed to create logfile
+# @exitcode 1 Failed to create log/lock directory
+# @exitcode 2 Failed to create logfile(s)
 log.init() {
     if ((LOG_DAEMON == 1)); then
         unset LOG_FILE LOG_ANSI __LOG_LOCKFILE
@@ -92,23 +91,28 @@ log.init() {
             LOG_FILE+="/${SCRIPT_NAME%.*}/${SCRIPT_NAME%.*}.log"
         fi
 
-        [[ -z "${LOG_ERRLOG}" ]] \
-            || LOG_ERRLOG="${LOG_FILE%.*}.err"
-
         case "${LOG_FILE}" in
         "/dev/null"*)
-            __LOG_LOCKFILE="${HOME}/.local/${SCRIPT_NAME%.*}.lock"
+            __LOG_ERRLOG="${HOME}/.local/state/${SCRIPT_NAME%.*}/${SCRIPT_NAME%.*}.err"
+            mkdir -p "${__LOG_ERRLOG%/*}" 2> /dev/null \
+                || return 1
+
+            touch -a "${__LOG_ERRLOG}" 2> /dev/null \
+                || return 2
+
+            __LOG_LOCKFILE="${__LOG_ERRLOG%.*}.log.lock"
             mkdir -p "${__LOG_LOCKFILE%/*}" 2> /dev/null \
                 || return 1
             ;;
         *)
+            __LOG_ERRLOG="${LOG_FILE%.*}.err"
             __LOG_LOCKFILE="${LOG_FILE}.lock"
 
             mkdir -p "${LOG_FILE%/*}" 2> /dev/null \
-                || return 2
+                || return 1
 
-            touch -a "${LOG_FILE}" 2> /dev/null \
-                || return 3
+            touch -a "${LOG_FILE}" "${__LOG_ERRLOG}" 2> /dev/null \
+                || return 2
             ;;
         esac
     fi
@@ -188,6 +192,9 @@ fi
 #   - `5|notice`
 #   - `6|info` (default)
 #   - `7|debug`
+#
+#   **WARN**: Ignores `stdin` if messages passed in arguments!
+#
 # @arg $1 string? Log level (default: info)
 # @arg $@ any[]? Messages to be written
 # @stdin Messages to be written
@@ -195,8 +202,10 @@ fi
 # @stderr Error log messages
 # @exitcode 0
 log() {
-    (($# > 1)) \
-        && log "${1}" < <(printf '%s\n' "${@:2}")
+    if (($# > 1)); then
+        log "${1}" < <(printf '%s\n' "${@:2}")
+        return 0
+    fi
 
     local fmt name lvl clear
     clear='\e[0m'
@@ -232,7 +241,7 @@ log() {
         lvl="5"
         ;;
     7 | "debug")
-        [[ "${LOG_DEBUG}" == "1" ]] \
+        [[ "${LOG_DEBUG:-0}" == "1" ]] \
             || return 0
         fmt='\e[1;35m'
         name="DEBUG"
@@ -245,19 +254,20 @@ log() {
         ;;
     esac
 
+    [[ "${LOG_ANSI,,}" == "always" ]] \
+        || unset fmt clear
+
     local -a lines
     case "${name}" in
-    "EMERGENCY" | "ALERT" | "CRITICAL" | "ERROR" | "DEBUG")
+    "EMERGENCY" | "ALERT" | "CRITICAL" | "ERROR")
+        __log.logger >&2
+        printf '%s\n' "${lines[@]}" >> "${__LOG_ERRLOG:-/dev/null}"
+        ;;
+    "WARNING" | "DEBUG")
         __log.logger >&2
         ;;
-    "WARNING" | "NOTICE" | "INFO")
+    "NOTICE" | "INFO")
         __log.logger
-        ;;
-    esac
-
-    case "${name}" in
-    "EMERGENCY" | "ALERT" | "CRITICAL" | "ERROR")
-        printf '%s\n' "${lines[@]}" >> "${LOG_ERRLOG:-/dev/null}"
         ;;
     esac
 
@@ -324,12 +334,13 @@ log.exec_stderr() {
     "${@}" 2>&99
 }
 
-# @description
-#   Run a script with its own log() utilities:
-#
-#   - Handles both formatted & unformatted stdout/stderr streams
-#   - Retails nested script's log levels for formatted text
-#   - Marks unformatted text as debug-level
+# @description Run another script with internal `log()`, preserving log levels & exit code
+# @arg $1 string Command or function
+# @arg $@ any[]? Arguments
+# @stdin Depends on comamnd or function
+# @stdout Log message(s)
+# @stderr Log message(s) & unformatted text (debug)
+# @exitcode integer Result of command or function
 log.exec_nested() {
     __log.debug "${@}"
 
@@ -388,21 +399,22 @@ log.exec_nested() {
 # @noargs
 # @stderr Log message if errorlist not handled by `notify()`
 # @exitcode 0 Successfully cleaned up
+# @exitcode 1 Failed to cleanup
 log.cleanup() {
     exec 98>&-
     exec 99>&-
     ((${#__LOG_FD_PID[@]} > 0)) \
         && wait "${__LOG_FD_PID[@]}"
 
-    if [[ -s "${LOG_ERRLOG}" ]]; then
-        if declare -F 'notify' &> /dev/null; then
+    if [[ -s "${__LOG_ERRLOG}" ]]; then
+        if command -v 'notify' &> /dev/null; then
             notify
         else
-            log warn "Cleanup: No 'notify()' to report errorlist."
+            log warn "Cleanup: No 'notify()' utility to report errorlist."
             set -- "1"
         fi
-        rm --force "${LOG_ERRLOG}"
+        rm --force "${__LOG_ERRLOG}"
     fi
 
-    return 0
+    return "${1:-0}"
 }
