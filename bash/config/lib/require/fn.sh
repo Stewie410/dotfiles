@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # @name require.fn
-# @brief Require item(s) are `$SHELL` functions
+# @brief Require names are `$SHELL` functions
 
 # @description Validate if name is a `$SHELL` function
 # @arg $1 string Name
@@ -14,7 +14,7 @@ require.fn() {
 	return 1
 }
 
-# @description Validate if any arguments are `$SHELL` functions
+# @description Validate if any names are `$SHELL` functions
 # @arg $@ string Name
 # @exitcode 0 At least one name is a `$SHELL` function
 # @exitcode 1 No names are `$SHELL` functions
@@ -27,7 +27,7 @@ require.fn.any() {
 	return 1
 }
 
-# @description Validate if all arguments are `$SHELL` functions
+# @description Validate if all names are `$SHELL` functions
 # @arg $@ string Name
 # @exitcode 0 All names are `$SHELL` functions
 # @exitcode 1 At least 1 name is not a `$SHELL` function
@@ -40,7 +40,7 @@ require.fn.all() {
 	return 0
 }
 
-# @description Validate exactly 1 argument is a `$SHELL` function
+# @description Validate exactly 1 name is a `$SHELL` function
 # @arg $@ string Name
 # @exitcode 0 Exactly 1 name is a `$SHELL` function
 # @exitcode 1 No names are `$SHELL` functions

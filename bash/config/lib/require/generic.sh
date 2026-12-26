@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # @name require.generic
-# @brief Require item(s) exist in `$PATH` or `$SHELL`
+# @brief Require names exist in `$PATH` or `$SHELL`
 
-# @description Require at least 1 item present in $PATH or shell environment
-# @arg $@ string[] Item(s)
-# @exitcode 0 At least 1 item found
-# @exitcode 1 Not item(s) found
+# @description Validate at least 1 name found in `$PATH` or `$SHELL`
+# @arg $@ string Name
+# @exitcode 0 At least 1 name found in `$PATH` or `$SHELL`
+# @exitcode 1 No names found in `$PATH` or `$SHELL`
 require.any() {
 	command -v "${@}" &> /dev/null
 }
 
-# @description Require all item(s) present in $PATH or shell environment
-# @arg $@ string[] Item(s)
-# @exitcode 0 All item(s) found
-# @exitcode 1 At least 1 item missing
+# @description Validate all names found in `$PATH` or `$SHELL`
+# @arg $@ string Name
+# @exitcode 0 All names found in `$PATH` or `$SHELL`
+# @exitcode 1 At least 1 name not found in `$PATH` or `$SHELL`
 require.all() {
 	local -a found
 	mapfile -t found < <(command -v "${@}")
@@ -21,15 +21,14 @@ require.all() {
 	return 0
 }
 
-# @description Require exactly 1 item present in $PATH or shell environment
-# @arg $@ string[] Item(s)
-# @exitcode 0 Exactly 1 item found
-# @exticode 1 No item(s) found
-# @exticode 2 More than one item found
+# @description Validate exactly 1 name found in `$PATH` or `$SHELL`
+# @arg $@ string Name
+# @exitcode 0 Exactly 1 name found in `$PATH` or `$SHELL`
+# @exitcode 1 No names found in `$PATH` or `$SHELL`
+# @exitcode 2 Multiple names found in `$PATH` or `$SHELL`
 require.one() {
 	local -a found
 	mapfile -t found < <(command -v "${@}")
-
 	case "${#found[@]}" in
 	0) return 1 ;;
 	1) return 0 ;;

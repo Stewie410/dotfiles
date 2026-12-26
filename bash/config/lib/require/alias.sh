@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # @name require.alias
-# @brief Validate arguments are `$SHELL` aliases
+# @brief Validate names are `$SHELL` aliases
 
-# @description Validate if arg is a `$SHELL` alias
-# @arg $1 string Alias name
-# @exitcode 0 Item is an alias
-# @exitcode 1 Item is not an alias
+# @description Validate if name is a `$SHELL` alias
+# @arg $1 string Name
+# @exitcode 0 Name is an alias
+# @exitcode 1 Name is not an alias
 require.alias() {
 	local -a result
 	mapfile -t result < <(command -V "${1}")
@@ -14,10 +14,10 @@ require.alias() {
 	return 1
 }
 
-# @description Validate at least 1 argument is a `$SHELL` alias
-# @arg $@ string Alias name
-# @exitcode 0 At least 1 alias found
-# @exitcode 1 No aliases found
+# @description Validate at least 1 name is a `$SHELL` alias
+# @arg $@ string Name
+# @exitcode 0 At least 1 name is a `$SHELL` alias
+# @exitcode 1 No names are `$SHELL` aliases
 require.alias.any() {
 	while (($# > 0)); do
 		require.alias "${1}" \
@@ -27,10 +27,10 @@ require.alias.any() {
 	return 1
 }
 
-# @description Validate all arguments are `$SHELL` aliases
-# @arg $@ string Alias name
-# @exitcode 0 All aliases found
-# @exitcode 1 At least 1 alias not found
+# @description Validate all names are `$SHELL` aliases
+# @arg $@ string Name
+# @exitcode 0 All names are `$SHELL` aliases
+# @exitcode 1 At least 1 name is not a `$SHELL` alias
 require.alias.all() {
 	while (($# > 0)); do
 		require.alias "${1}" \
@@ -40,11 +40,11 @@ require.alias.all() {
 	return 0
 }
 
-# @description Validate exactly 1 argument is a `$SHELL` alias
+# @description Validate exactly 1 name is a `$SHELL` alias
 # @arg $@ string Names
-# @exitcode 0 Exactly 1 argument is a `$SHELL` alias
-# @exitcode 1 No arguments are `$SHELL` aliases
-# @exitcode 2 More than 1 argument is a `$SHELL` alias
+# @exitcode 0 Exactly 1 name is a `$SHELL` alias
+# @exitcode 1 No names are `$SHELL` aliases
+# @exitcode 2 Multiple names are `$SHELL` aliases
 require.alias.one() {
 	local found
 	while (($# > 0)); do

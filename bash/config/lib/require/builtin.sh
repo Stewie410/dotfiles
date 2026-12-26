@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # @name require.builtin
-# @brief Require item(s) are `$SHELL` builtins
+# @brief Require names are `$SHELL` builtins
 
 # @description Validate if name is a `$SHELL` builtin
 # @arg $1 string Name
