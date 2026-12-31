@@ -74,6 +74,10 @@ if [[ -s "${HOME}/.cargo/env" ]]; then
 	source "${HOME}/.cargo/env"
 fi
 
+if command -v 'atuin' &> /dev/null; then
+	eval "$(atuin init bash)"
+fi
+
 if command -v 'starship' &> /dev/null; then
 	eval "$(starship init bash)"
 else
