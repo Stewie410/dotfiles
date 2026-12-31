@@ -31,6 +31,16 @@ export HISTFILESIZE=""
 export HISTCONTROL="ignoreboth:ereasedups"
 export HISTIGNORE=$'[\t]*:&:[fb]g:exit'
 
+if command -v 'atuin' &> /dev/null; then
+	export ATUIN_HOME="${XDG_CONFIG_HOME}/atuin"
+	eval "$(atuin init bash)"
+else
+	export HISTSIZE=""
+	export HISTFILESIZE=""
+	export HISTCONTROL="ignoreboth:ereasedups"
+	export HISTIGNORE=$'[\t]*:&:[fb]g:exit'
+fi
+
 export EDITOR="nvim"
 export FILE_MANAGER="pcmanfm"
 export TERM="${TERM:-xterm-256color}"
@@ -72,10 +82,6 @@ fi
 
 if [[ -s "${HOME}/.cargo/env" ]]; then
 	source "${HOME}/.cargo/env"
-fi
-
-if command -v 'atuin' &> /dev/null; then
-	eval "$(atuin init bash)"
 fi
 
 if command -v 'starship' &> /dev/null; then
